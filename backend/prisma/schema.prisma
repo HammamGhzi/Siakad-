@@ -1,0 +1,328 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// =========================================================================
+// 1. USERS
+// =========================================================================
+model User {
+  id            BigInt    @id @default(autoincrement())
+  nama          String    @db.VarChar(150)
+  email         String    @unique @db.VarChar(150)
+  password      String    @db.VarChar(255) // hash bcrypt, tidak pernah plaintext
+  role          Role      @default(guru)
+  foto          String?   @db.VarChar(255)
+  isActive      Boolean   @default(true) @map("is_active")
+  lastLoginAt   DateTime? @map("last_login_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  guru                Guru?
+  siswa               Siswa?
+  presensiDiinput     PresensiSiswa[]     @relation("PresensiDiinputOleh")
+  kalenderDibuat      KalenderAkademik[]  @relation("KalenderDibuatOleh")
+
+  @@map("users")
+}
+
+enum Role {
+  admin
+  guru
+  siswa
+}
+
+// =========================================================================
+// 2. TAHUN AJARAN
+// =========================================================================
+model TahunAjaran {
+  id              BigInt   @id @default(autoincrement())
+  nama            String   @db.VarChar(20)
+  semester        Semester
+  tanggalMulai    DateTime @map("tanggal_mulai") @db.Date
+  tanggalSelesai  DateTime @map("tanggal_selesai") @db.Date
+  isAktif         Boolean  @default(false) @map("is_aktif")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  kelas             Kelas[]
+  guruMapel         GuruMapel[]
+  kalenderAkademik  KalenderAkademik[]
+
+  @@unique([nama, semester], map: "uq_tahun_semester")
+  @@map("tahun_ajaran")
+}
+
+enum Semester {
+  Ganjil
+  Genap
+}
+
+// =========================================================================
+// 3. GURU
+// =========================================================================
+model Guru {
+  id                 BigInt   @id @default(autoincrement())
+  userId             BigInt   @unique @map("user_id")
+  nip                String?  @unique @db.VarChar(30)
+  nama               String   @db.VarChar(150)
+  jenisKelamin       JenisKelamin @map("jenis_kelamin")
+  noHp               String?  @map("no_hp") @db.VarChar(20)
+  alamat             String?  @db.Text
+  statusKepegawaian  StatusKepegawaian @default(GTY) @map("status_kepegawaian")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kelasWali   Kelas[]     @relation("WaliKelas")
+  guruMapel   GuruMapel[]
+
+  @@map("guru")
+}
+
+enum JenisKelamin {
+  L
+  P
+}
+
+enum StatusKepegawaian {
+  PNS
+  GTY
+  Honorer
+}
+
+// =========================================================================
+// 4. KELAS
+// =========================================================================
+model Kelas {
+  id             BigInt   @id @default(autoincrement())
+  namaKelas      String   @map("nama_kelas") @db.VarChar(50)
+  tingkat        Tingkat
+  jurusan        String?  @db.VarChar(50)
+  waliKelasId    BigInt?  @map("wali_kelas_id")
+  tahunAjaranId  BigInt   @map("tahun_ajaran_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  waliKelas    Guru?        @relation("WaliKelas", fields: [waliKelasId], references: [id], onDelete: SetNull)
+  tahunAjaran  TahunAjaran  @relation(fields: [tahunAjaranId], references: [id])
+  siswa        Siswa[]
+  guruMapel    GuruMapel[]
+
+  @@unique([namaKelas, tahunAjaranId], map: "uq_kelas_nama_ta")
+  @@map("kelas")
+}
+
+enum Tingkat {
+  X
+  XI
+  XII
+}
+
+// =========================================================================
+// 5. SISWA
+// =========================================================================
+model Siswa {
+  id            BigInt        @id @default(autoincrement())
+  userId        BigInt?       @unique @map("user_id")
+  nis           String        @unique @db.VarChar(20)
+  nisn          String?       @unique @db.VarChar(20)
+  nama          String        @db.VarChar(150)
+  jenisKelamin  JenisKelamin  @map("jenis_kelamin")
+  tempatLahir   String?       @map("tempat_lahir") @db.VarChar(100)
+  tanggalLahir  DateTime?     @map("tanggal_lahir") @db.Date
+  alamat        String?       @db.Text
+  noHpOrtu      String?       @map("no_hp_ortu") @db.VarChar(20)
+  namaOrtu      String?       @map("nama_ortu") @db.VarChar(150)
+  kelasId       BigInt?       @map("kelas_id")
+  foto          String?       @db.VarChar(255)
+  status        StatusSiswa   @default(Aktif)
+  qrCodeUid     String        @unique @map("qr_code_uid") @db.VarChar(64)
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  user        User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  kelas      Kelas?          @relation(fields: [kelasId], references: [id], onDelete: SetNull)
+  presensi   PresensiSiswa[]
+
+  @@index([kelasId], map: "idx_siswa_kelas")
+  @@map("siswa")
+}
+
+enum StatusSiswa {
+  Aktif
+  Lulus
+  Pindah
+  Keluar
+}
+
+// =========================================================================
+// 6. MAPEL
+// =========================================================================
+model Mapel {
+  id          BigInt     @id @default(autoincrement())
+  kodeMapel   String     @unique @map("kode_mapel") @db.VarChar(20)
+  namaMapel   String     @map("nama_mapel") @db.VarChar(100)
+  kelompok    Kelompok   @default(Umum)
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+
+  guruMapel  GuruMapel[]
+
+  @@map("mapel")
+}
+
+enum Kelompok {
+  Umum
+  Agama
+  Muatan_Lokal @map("Muatan Lokal")
+  Peminatan
+}
+
+// =========================================================================
+// 7. GURU_MAPEL
+// =========================================================================
+model GuruMapel {
+  id             BigInt    @id @default(autoincrement())
+  guruId         BigInt    @map("guru_id")
+  mapelId        BigInt    @map("mapel_id")
+  kelasId        BigInt    @map("kelas_id")
+  tahunAjaranId  BigInt    @map("tahun_ajaran_id")
+  hari           Hari?
+  jamMulai       DateTime? @map("jam_mulai") @db.Time()
+  jamSelesai     DateTime? @map("jam_selesai") @db.Time()
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  guru         Guru          @relation(fields: [guruId], references: [id], onDelete: Cascade)
+  mapel        Mapel         @relation(fields: [mapelId], references: [id], onDelete: Cascade)
+  kelas        Kelas         @relation(fields: [kelasId], references: [id], onDelete: Cascade)
+  tahunAjaran  TahunAjaran   @relation(fields: [tahunAjaranId], references: [id], onDelete: Cascade)
+  sesiPresensi SesiPresensi[]
+
+  @@unique([guruId, mapelId, kelasId, tahunAjaranId], map: "uq_guru_mapel_kelas")
+  @@map("guru_mapel")
+}
+
+enum Hari {
+  Senin
+  Selasa
+  Rabu
+  Kamis
+  Jumat
+  Sabtu
+}
+
+// =========================================================================
+// 8. SESI_PRESENSI
+// =========================================================================
+model SesiPresensi {
+  id            BigInt      @id @default(autoincrement())
+  guruMapelId   BigInt      @map("guru_mapel_id")
+  tanggal       DateTime    @db.Date
+  jamKe         String?     @map("jam_ke") @db.VarChar(20)
+  materi        String      @db.VarChar(255)
+  subMateri     String?     @map("sub_materi") @db.VarChar(255)
+  statusSesi    StatusSesi  @default(draft) @map("status_sesi")
+  qrDibukaPada  DateTime?   @map("qr_dibuka_pada")
+  qrDitutupPada DateTime?   @map("qr_ditutup_pada")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  guruMapel  GuruMapel        @relation(fields: [guruMapelId], references: [id], onDelete: Cascade)
+  qrTokens   QrToken[]
+  presensi   PresensiSiswa[]
+
+  @@index([tanggal], map: "idx_sesi_tanggal")
+  @@map("sesi_presensi")
+}
+
+enum StatusSesi {
+  draft
+  dibuka
+  ditutup
+}
+
+// =========================================================================
+// 9. QR_TOKEN
+// =========================================================================
+model QrToken {
+  id              BigInt   @id @default(autoincrement())
+  sesiPresensiId  BigInt   @map("sesi_presensi_id")
+  token           String   @unique @db.VarChar(191)
+  expiredAt       DateTime @map("expired_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  sesiPresensi  SesiPresensi  @relation(fields: [sesiPresensiId], references: [id], onDelete: Cascade)
+
+  @@map("qr_token")
+}
+
+// =========================================================================
+// 10. PRESENSI_SISWA
+// =========================================================================
+model PresensiSiswa {
+  id              BigInt         @id @default(autoincrement())
+  sesiPresensiId  BigInt         @map("sesi_presensi_id")
+  siswaId         BigInt         @map("siswa_id")
+  status          StatusPresensi @default(Alpa)
+  metode          Metode         @default(Sistem)
+  keterangan      String?        @db.VarChar(255)
+  waktuAbsen      DateTime?      @map("waktu_absen")
+  diinputOleh     BigInt?        @map("diinput_oleh")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  sesiPresensi  SesiPresensi  @relation(fields: [sesiPresensiId], references: [id], onDelete: Cascade)
+  siswa         Siswa         @relation(fields: [siswaId], references: [id], onDelete: Cascade)
+  diinputUser   User?         @relation("PresensiDiinputOleh", fields: [diinputOleh], references: [id], onDelete: SetNull)
+
+  @@unique([sesiPresensiId, siswaId], map: "uq_sesi_siswa")
+  @@index([status], map: "idx_presensi_status")
+  @@map("presensi_siswa")
+}
+
+enum StatusPresensi {
+  Hadir
+  Sakit
+  Izin
+  Alpa
+}
+
+enum Metode {
+  QR
+  Manual
+  Sistem
+}
+
+// =========================================================================
+// 11. KALENDER_AKADEMIK
+// =========================================================================
+model KalenderAkademik {
+  id              BigInt      @id @default(autoincrement())
+  judul           String      @db.VarChar(150)
+  deskripsi       String?     @db.Text
+  tanggalMulai    DateTime    @map("tanggal_mulai") @db.Date
+  tanggalSelesai  DateTime    @map("tanggal_selesai") @db.Date
+  kategori        Kategori    @default(Kegiatan)
+  tahunAjaranId   BigInt      @map("tahun_ajaran_id")
+  dibuatOleh      BigInt?     @map("dibuat_oleh")
+  createdAt       DateTime    @default(now()) @map("created_at")
+  updatedAt       DateTime    @updatedAt @map("updated_at")
+
+  tahunAjaran  TahunAjaran  @relation(fields: [tahunAjaranId], references: [id], onDelete: Cascade)
+  dibuatUser   User?        @relation("KalenderDibuatOleh", fields: [dibuatOleh], references: [id], onDelete: SetNull)
+
+  @@index([tanggalMulai, tanggalSelesai], map: "idx_kalender_tanggal")
+  @@map("kalender_akademik")
+}
+
+enum Kategori {
+  Libur
+  Ujian
+  Kegiatan
+  Rapat
+  Lainnya
+}
